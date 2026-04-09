@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestor de Historial de Navegacion — Lista Doblemente Enlazada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ------------------------------------------------------------------ */
+    /* Design tokens                                                        */
+    /* ------------------------------------------------------------------ */
+    :root {
+      --bg:        #0a0a0f;
+      --surface:   #111118;
+      --panel:     #16161f;
+      --border:    #2a2a3a;
+      --accent:    #5b6af0;
+      --accent2:   #e04f7a;
+      --text:      #e8e8f0;
+      --muted:     #6b6b88;
+      --current:   #5b6af022;
+      --mono:      "JetBrains Mono", monospace;
+      --sans:      "Syne", sans-serif;
+      --radius:    6px;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Reset + base                                                         */
+    /* ------------------------------------------------------------------ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      overflow-x: hidden;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Grid noise texture overlay                                           */
+    /* ------------------------------------------------------------------ */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Header                                                               */
+    /* ------------------------------------------------------------------ */
+    header {
+      position: relative;
+      z-index: 1;
+      padding: 20px 32px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+    }
+
+    .logo {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .logo-text {
+      font-size: 1.1rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .logo-badge {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      font-weight: 400;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 2px 8px;
+      border-radius: 20px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .header-meta {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Main layout                                                          */
+    /* ------------------------------------------------------------------ */
+    main {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      grid-template-rows: auto 1fr;
+      gap: 0;
+      height: calc(100vh - 65px);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Browser chrome panel (top left)                                      */
+    /* ------------------------------------------------------------------ */
+    .browser-chrome {
+      grid-column: 1;
+      grid-row: 1;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      padding: 16px 24px;
+    }
+
+    .nav-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .nav-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius);
+      font-size: 1rem;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .nav-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--text);
+      background: var(--current);
+    }
+
+    .nav-btn:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+
+    .url-form {
+      flex: 1;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .url-input-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0 12px;
+      gap: 8px;
+      transition: border-color 0.15s;
+    }
+
+    .url-input-wrap:focus-within {
+      border-color: var(--accent);
+    }
+
+    .url-icon {
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+
+    .url-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      padding: 9px 0;
+    }
+
+    .url-input::placeholder { color: var(--muted); }
+
+    .title-input {
+      width: 180px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      outline: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      padding: 9px 12px;
+      transition: border-color 0.15s;
+    }
+
+    .title-input:focus { border-color: var(--accent); }
+    .title-input::placeholder { color: var(--muted); }
+
+    .visit-btn {
+      background: var(--accent);
+      border: none;
+      color: #fff;
+      font-family: var(--sans);
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 9px 18px;
+      border-radius: var(--radius);
+      cursor: pointer;
+      letter-spacing: 0.03em;
+      transition: opacity 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+
+    .visit-btn:hover { opacity: 0.88; }
+    .visit-btn:active { transform: scale(0.97); }
+
+    /* ------------------------------------------------------------------ */
+    /* Current page display                                                 */
+    /* ------------------------------------------------------------------ */
+    .page-view {
+      grid-column: 1;
+      grid-row: 2;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 48px;
+      text-align: center;
+    }
+
+    .page-empty {
+      color: var(--muted);
+    }
+
+    .page-empty-icon {
+      font-size: 3rem;
+      margin-bottom: 16px;
+      opacity: 0.3;
+    }
+
+    .page-empty-label {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .page-current {
+      width: 100%;
+      max-width: 560px;
+      animation: slideIn 0.25s ease;
+    }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .page-tag {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 20px;
+    }
+
+    .page-title {
+      font-size: 2.4rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-bottom: 16px;
+      color: var(--text);
+    }
+
+    .page-url {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+      word-break: break-all;
+      background: var(--panel);
+      padding: 8px 14px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+
+    .page-time {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Side panel — history list                                            */
+    /* ------------------------------------------------------------------ */
+    .side-panel {
+      grid-column: 2;
+      grid-row: 1 / 3;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .side-header {
+      padding: 20px 20px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .side-title {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .clear-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+      letter-spacing: 0.04em;
+    }
+
+    .clear-btn:hover {
+      border-color: var(--accent2);
+      color: var(--accent2);
+    }
+
+    .history-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 0;
+    }
+
+    .history-list::-webkit-scrollbar { width: 4px; }
+    .history-list::-webkit-scrollbar-track { background: transparent; }
+    .history-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .history-empty {
+      padding: 40px 20px;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .history-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 10px 20px;
+      border-left: 2px solid transparent;
+      transition: background 0.1s, border-color 0.1s;
+      cursor: default;
+    }
+
+    .history-item.is-current {
+      background: var(--current);
+      border-left-color: var(--accent);
+    }
+
+    .history-item.is-forward {
+      opacity: 0.45;
+    }
+
+    .history-index {
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      color: var(--muted);
+      padding-top: 2px;
+      min-width: 18px;
+      text-align: right;
+    }
+
+    .history-info { flex: 1; min-width: 0; }
+
+    .history-page-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text);
+    }
+
+    .history-page-url {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+
+    .history-page-time {
+      font-family: var(--mono);
+      font-size: 0.6rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .current-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-top: 6px;
+      flex-shrink: 0;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Stats bar (bottom of side panel)                                    */
+    /* ------------------------------------------------------------------ */
+    .stats-bar {
+      border-top: 1px solid var(--border);
+      padding: 14px 20px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+
+    .stat {
+      text-align: center;
+    }
+
+    .stat-value {
+      font-family: var(--mono);
+      font-size: 1.1rem;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .stat-label {
+      font-size: 0.58rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Error toast                                                          */
+    /* ------------------------------------------------------------------ */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--accent2);
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      padding: 10px 20px;
+      border-radius: 6px;
+      transition: transform 0.25s ease;
+      z-index: 100;
+      pointer-events: none;
+    }
+
+    .toast.visible { transform: translateX(-50%) translateY(0); }
+
+    /* ------------------------------------------------------------------ */
+    /* Structure diagram label                                              */
+    /* ------------------------------------------------------------------ */
+    .struct-label {
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+
+    .struct-label span { color: var(--accent); }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <div class="logo">
+      <span class="logo-text">Gestor de Historial de Navegacion</span>
+      <span class="logo-badge">Lista Doblemente Enlazada</span>
+    </div>
+    <span class="header-meta">Estructuras de Datos · Python · POO</span>
+  </header>
+
+  <!-- Main layout -->
+  <main>
+
+    <!-- Browser chrome -->
+    <div class="browser-chrome">
+      <div class="nav-controls">
+        <button class="nav-btn" id="btn-back" disabled title="Ir atras">&#8592;</button>
+        <button class="nav-btn" id="btn-forward" disabled title="Ir adelante">&#8594;</button>
+
+        <div class="url-form">
+          <div class="url-input-wrap">
+            <span class="url-icon">&#128279;</span>
+            <input
+              class="url-input"
+              id="url-input"
+              type="text"
+              placeholder="https://ejemplo.com"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+          <input
+            class="title-input"
+            id="title-input"
+            type="text"
+            placeholder="Titulo de la pagina"
+            autocomplete="off"
+          />
+          <button class="visit-btn" id="visit-btn">Visitar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Current page view -->
+    <div class="page-view" id="page-view">
+      <div class="page-empty">
+        <div class="page-empty-icon">&#9633;</div>
+        <div class="page-empty-label">No page loaded &mdash; enter a URL above</div>
+      </div>
+    </div>
+
+    <!-- Side panel -->
+    <div class="side-panel">
+      <div class="side-header">
+        <span class="side-title">Historial de Navegacion</span>
+        <button class="clear-btn" id="clear-btn">Limpiar todo</button>
+      </div>
+
+      <div class="struct-label">
+        prev &#8592; <span>[ Node ]</span> &#8594; next &nbsp;&bull;&nbsp; head &#8594; &hellip; &#8594; tail
+      </div>
+
+      <div class="history-list" id="history-list">
+        <div class="history-empty">El historial esta vacio</div>
+      </div>
+
+      <div class="stats-bar">
+        <div class="stat">
+          <div class="stat-value" id="stat-total">0</div>
+          <div class="stat-label">Paginas</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-back">0</div>
+          <div class="stat-label">Atras</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-forward">0</div>
+          <div class="stat-label">Adelante</div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Error toast -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ------------------------------------------------------------------ //
+    // API helpers                                                          //
+    // ------------------------------------------------------------------ //
+    const API = "/api";
+
+    async function api(path, method = "GET", body = null) {
+      const opts = { method, headers: { "Content-Type": "application/json" } };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(API + path, opts);
+      return res.json();
+    }
+
+    // ------------------------------------------------------------------ //
+    // DOM refs                                                             //
+    // ------------------------------------------------------------------ //
+    const btnBack    = document.getElementById("btn-back");
+    const btnForward = document.getElementById("btn-forward");
+    const visitBtn   = document.getElementById("visit-btn");
+    const urlInput   = document.getElementById("url-input");
+    const titleInput = document.getElementById("title-input");
+    const pageView   = document.getElementById("page-view");
+    const histList   = document.getElementById("history-list");
+    const clearBtn   = document.getElementById("clear-btn");
+    const toast      = document.getElementById("toast");
+    const statTotal  = document.getElementById("stat-total");
+    const statBack   = document.getElementById("stat-back");
+    const statForward= document.getElementById("stat-forward");
+
+    // ------------------------------------------------------------------ //
+    // State rendering                                                      //
+    // ------------------------------------------------------------------ //
+    function render(state) {
+      if (state.error) { showToast(state.error); }
+
+      // Nav buttons
+      btnBack.disabled    = !state.can_go_back;
+      btnForward.disabled = !state.can_go_forward;
+
+      // URL bar
+      if (state.current) {
+        urlInput.value = state.current.url;
+      }
+
+      // Page view
+      if (!state.current) {
+        pageView.innerHTML = `
+          <div class="page-empty">
+            <div class="page-empty-icon">&#9633;</div>
+            <div class="page-empty-label">Ninguna pagina cargada &mdash; ingresa una URL arriba</div>
+          </div>`;
+      } else {
+        const p = state.current;
+        pageView.innerHTML = `
+          <div class="page-current">
+            <div class="page-tag">Pagina Actual</div>
+            <div class="page-title">${escHtml(p.title)}</div>
+            <div class="page-url">${escHtml(p.url)}</div>
+            <div class="page-time">Visitada a las ${escHtml(p.timestamp)}</div>
+          </div>`;
+      }
+
+      // History list
+      const items = state.full_history;
+      if (!items || items.length === 0) {
+        histList.innerHTML = `<div class="history-empty">El historial esta vacio</div>`;
+      } else {
+        // Find current index to classify forward nodes
+        const currentIdx = items.findIndex(i => i.is_current);
+        histList.innerHTML = items.map((item, idx) => {
+          const isCurrent = item.is_current;
+          const isForward = idx > currentIdx;
+          let cls = "history-item";
+          if (isCurrent) cls += " is-current";
+          if (isForward) cls += " is-forward";
+
+          return `
+            <div class="${cls}">
+              ${isCurrent ? '<div class="current-dot"></div>' : '<div style="width:6px;flex-shrink:0"></div>'}
+              <div class="history-index">${idx + 1}</div>
+              <div class="history-info">
+                <div class="history-page-title">${escHtml(item.title)}</div>
+                <div class="history-page-url">${escHtml(item.url)}</div>
+                <div class="history-page-time">${escHtml(item.timestamp)}</div>
+              </div>
+            </div>`;
+        }).join("");
+
+        // Scroll current item into view
+        const currentEl = histList.querySelector(".is-current");
+        if (currentEl) currentEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+
+      // Stats
+      statTotal.textContent   = state.total_pages;
+      statBack.textContent    = state.back_stack.length;
+      statForward.textContent = state.forward_stack.length;
+    }
+
+    // ------------------------------------------------------------------ //
+    // Actions                                                              //
+    // ------------------------------------------------------------------ //
+    async function doVisit() {
+      const url   = urlInput.value.trim();
+      const title = titleInput.value.trim() || urlToTitle(url);
+      if (!url) { showToast("Por favor ingresa una URL."); return; }
+
+      titleInput.value = "";
+      const state = await api("/visit", "POST", { url, title });
+      render(state);
+    }
+
+    async function doBack() {
+      render(await api("/back", "POST"));
+    }
+
+    async function doForward() {
+      render(await api("/forward", "POST"));
+    }
+
+    async function doClear() {
+      render(await api("/clear", "POST"));
+      urlInput.value = "";
+    }
+
+    // ------------------------------------------------------------------ //
+    // Event bindings                                                       //
+    // ------------------------------------------------------------------ //
+    visitBtn.addEventListener("click", doVisit);
+    btnBack.addEventListener("click", doBack);
+    btnForward.addEventListener("click", doForward);
+    clearBtn.addEventListener("click", doClear);
+
+    urlInput.addEventListener("keydown", e => { if (e.key === "Enter") doVisit(); });
+    titleInput.addEventListener("keydown", e => { if (e.key === "Enter") doVisit(); });
+
+    document.addEventListener("keydown", e => {
+      if (e.altKey && e.key === "ArrowLeft")  { e.preventDefault(); doBack(); }
+      if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); doForward(); }
+    });
+
+    // ------------------------------------------------------------------ //
+    // Utilities                                                            //
+    // ------------------------------------------------------------------ //
+    function escHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function urlToTitle(url) {
+      try {
+        return new URL(url).hostname.replace("www.", "");
+      } catch {
+        return url;
+      }
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add("visible");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove("visible"), 2800);
+    }
+
+    // Load initial state
+    api("/state").then(render).catch(() => {
+      pageView.innerHTML = `
+        <div class="page-empty">
+          <div class="page-empty-icon">&#9888;</div>
+          <div class="page-empty-label">No se puede conectar al servidor &mdash; ejecuta app.py primero</div>
+        </div>`;
+    });
+  </script>
+</body>
+</html>
